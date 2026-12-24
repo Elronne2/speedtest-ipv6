@@ -1,0 +1,30 @@
+name: bin
+# Copie les binaires dans la branche "bin", joignable en IPv6 (les releases ne le sont pas).
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: bin
+jobs:
+  bin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go test ./...
+      - run: |
+          mkdir /tmp/bin
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$(cat VERSION)" -o /tmp/bin/speedtest6-linux-$arch .
+          done
+          cd /tmp/bin
+          sha256sum speedtest6-* > SHA256SUMS
+          gzip -9 speedtest6-*
+          git init -q -b bin
+          git add .
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Binaires de $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" bin
