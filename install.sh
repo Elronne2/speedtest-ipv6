@@ -9,7 +9,7 @@ APP=speedtest6
 
 ACTION=install
 CTID="" STORAGE="" TMPL_STORAGE="" BRIDGE=vmbr0 VLAN="" PORT=8606
-IP4=dhcp GW4="" IP6=auto GW6="" CT_HOSTNAME=speedtest-ipv6 ALLOW4=0 NOWAN=0 BINARY=""
+IP4="" GW4="" IP6=auto GW6="" CT_HOSTNAME=speedtest-ipv6 ALLOW4=0 NOWAN=0 BINARY=""
 
 info() { printf '\033[36m•\033[0m %s\n' "$*"; }
 ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }
@@ -22,6 +22,7 @@ Utilisation : install.sh [action] [options]
 Actions
   (aucune)              crée un conteneur LXC et y installe le speed test
   --host                installe directement sur cette machine, sans conteneur
+  --into CTID           installe dans un conteneur Debian ou Ubuntu existant
   --update CTID         met à jour le speed test dans ce conteneur
   --update-host         met à jour l'installation faite avec --host
   --uninstall-host      retire l'installation faite avec --host
@@ -40,7 +41,7 @@ Options du conteneur
   --vlan N              VLAN
   --ip6 VALEUR          auto, dhcp ou adresse/préfixe (auto)
   --gw6 ADRESSE         passerelle IPv6, avec une adresse fixe
-  --ip4 VALEUR          dhcp, none ou adresse/préfixe (dhcp)
+  --ip4 VALEUR          dhcp, none ou adresse/préfixe (dhcp, ou none si l'hôte n'a pas d'IPv4)
   --gw4 ADRESSE         passerelle IPv4, avec une adresse fixe
 EOF
 }
@@ -55,9 +56,10 @@ while (($#)); do
     --allow-ipv4) ALLOW4=1 ;;
     --no-wan) NOWAN=1 ;;
     -h|--help) usage; exit 0 ;;
-    --binary|--update|--port|--ctid|--hostname|--storage|--template-storage|--bridge|--vlan|--ip4|--gw4|--ip6|--gw6)
+    --binary|--into|--update|--port|--ctid|--hostname|--storage|--template-storage|--bridge|--vlan|--ip4|--gw4|--ip6|--gw6)
       [[ $# -ge 2 ]] || die "$1 attend une valeur"
       case "$1" in
+        --into) ACTION=into; CTID=$2 ;;
         --update) ACTION=update; CTID=$2 ;;
         --binary) BINARY=$2 ;;
         --port) PORT=$2 ;;
@@ -111,8 +113,10 @@ get_binary() {
     *) die "architecture non prise en charge : $(uname -m)" ;;
   esac
   file="$APP-linux-$arch"
-  base="https://github.com/$REPO/releases/latest/download"
-  fetch "$base/$file" "$WORK/$file" 2>/dev/null && fetch "$base/SHA256SUMS" "$WORK/SHA256SUMS" 2>/dev/null || return 1
+  # raw.githubusercontent.com répond en IPv6, contrairement à github.com et à ses releases.
+  base="https://raw.githubusercontent.com/$REPO/bin"
+  fetch "$base/$file.gz" "$WORK/$file.gz" 2>/dev/null && fetch "$base/SHA256SUMS" "$WORK/SHA256SUMS" 2>/dev/null || return 1
+  gunzip "$WORK/$file.gz"
   (cd "$WORK" && grep " $file\$" SHA256SUMS | sha256sum -c --quiet -) || die "empreinte du binaire incorrecte"
   mv "$WORK/$file" "$WORK/$APP"
   chmod 755 "$WORK/$APP"
@@ -121,7 +125,7 @@ get_binary() {
 get_source() {
   info "Pas de binaire publié : compilation depuis les sources"
   fetch "https://codeload.github.com/$REPO/tar.gz/refs/heads/$BRANCH" "$WORK/src.tar.gz" \
-    || die "impossible de télécharger $REPO depuis GitHub"
+    || die "téléchargement impossible depuis GitHub (vérifie la connexion et le DNS de cette machine)"
 }
 
 # shellcheck disable=SC2016
@@ -222,6 +226,17 @@ show_urls() {
   ((found)) || printf '\033[33m! Aucune adresse IPv6 reçue. Vérifie les annonces IPv6 (RA) de ta box ou relance avec --ip6 et --gw6.\033[0m\n'
 }
 
+install_ct() {
+  info "Installation du speed test"
+  ct_binary
+  write_unit
+  pct push "$CTID" "$WORK/$APP.service" "/etc/systemd/system/$APP.service" --perms 644
+  in_ct "$USER_CMD; systemctl daemon-reload; systemctl enable -q --now $APP"
+  wait_active pct exec "$CTID" --
+  ok "Installé dans le conteneur $CTID"
+  ct_addresses | show_urls
+}
+
 create_ct() {
   need_pve
   [[ -n $CTID ]] || CTID=$(pvesh get /cluster/nextid)
@@ -229,6 +244,11 @@ create_ct() {
   ip link show "$BRIDGE" >/dev/null 2>&1 || die "pont réseau introuvable : $BRIDGE (voir --bridge)"
   [[ -n $STORAGE ]] || STORAGE=$(pick_storage rootdir "aucun stockage actif n'accepte les conteneurs (voir --storage)")
   [[ -n $TMPL_STORAGE ]] || TMPL_STORAGE=$(pick_storage vztmpl "aucun stockage actif n'accepte les modèles (voir --template-storage)")
+
+  if [[ -z $IP4 ]]; then
+    # Sans IPv4 sur l'hôte, attendre un DHCP bloquerait aussi l'IPv6 du conteneur.
+    if [[ -n $(ip -4 route show default 2>/dev/null || true) ]]; then IP4=dhcp; else IP4=none; fi
+  fi
 
   info "Recherche du modèle Debian"
   local tmpl net deb=12
@@ -263,19 +283,17 @@ create_ct() {
     sleep 1
   done
 
-  info "Installation du speed test"
-  ct_binary
-  write_unit
-  pct push "$CTID" "$WORK/$APP.service" "/etc/systemd/system/$APP.service" --perms 644
-  in_ct "$USER_CMD; systemctl daemon-reload; systemctl enable -q --now $APP"
-  wait_active pct exec "$CTID" --
-  ok "Installé dans le conteneur $CTID"
-  ct_addresses | show_urls
+  install_ct
   CREATED=""
 }
 
 case "$ACTION" in
   install) create_ct ;;
+  into)
+    need_pve
+    [[ $(pct status "$CTID" 2>/dev/null || true) == *running* ]] || die "le conteneur $CTID n'est pas démarré"
+    install_ct
+    ;;
   update)
     need_pve
     [[ $(pct status "$CTID" 2>/dev/null || true) == *running* ]] || die "le conteneur $CTID n'est pas démarré"

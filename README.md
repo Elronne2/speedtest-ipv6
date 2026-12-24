@@ -22,7 +22,12 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/Elronne2/speedtest-ipv6/
 
 # Directement sur l'hôte, sans conteneur
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Elronne2/speedtest-ipv6/main/install.sh)" -- --host
+
+# Dans un conteneur Debian ou Ubuntu qui existe déjà (ici le 120)
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Elronne2/speedtest-ipv6/main/install.sh)" -- --into 120
 ```
+
+L'installation marche aussi sur un hôte sans IPv4. Le conteneur est alors créé en IPv6 seul.
 
 `--help` liste toutes les options (stockage, pont, VLAN, port…).
 
@@ -65,7 +70,7 @@ Go 1.19 ou plus récent, sans autre dépendance :
 go build -o speedtest6 . && ./speedtest6 serve
 ```
 
-Pour publier une version, change le fichier `VERSION` : GitHub Actions compile et crée la release.
+Pour publier une version, change le fichier `VERSION` : GitHub Actions compile et crée la release. Les binaires du dernier état de `main` sont aussi dans la branche `bin`, que l'installateur utilise car elle est joignable en IPv6.
 
 ## Licence
 
