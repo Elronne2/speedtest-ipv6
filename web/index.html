@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a2733">
+<title>Speed Test IPv6</title>
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>Speed Test IPv6</h1>
+  <fieldset id="modes">
+    <legend class="sr">Connexion à tester</legend>
+    <label><input type="radio" name="mode" value="client" checked><span>Cet appareil</span></label>
+    <label id="wanMode"><input type="radio" name="mode" value="wan"><span>Le serveur</span></label>
+  </fieldset>
+</header>
+
+<main>
+  <p id="route"></p>
+
+  <dl id="tiles">
+    <div class="tile ping"><dt>Ping</dt><dd><b id="vPing">–</b> <i>ms</i></dd><p id="sPing"></p></div>
+    <div class="tile down"><dt>Descendant</dt><dd><b id="vDown">–</b> <i>Mb/s</i></dd><p id="sDown"></p><svg id="gDown" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="line"/></svg></div>
+    <div class="tile up"><dt>Montant</dt><dd><b id="vUp">–</b> <i>Mb/s</i></dd><p id="sUp"></p><svg id="gUp" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="line"/></svg></div>
+  </dl>
+
+  <div id="stage" data-phase="idle">
+    <button id="go" type="button" aria-label="Lancer le test">GO</button>
+    <div id="gauge" aria-hidden="true">
+      <svg viewBox="0 0 400 330">
+        <path id="track"/><path id="arc"/>
+        <g id="ticks"></g>
+        <path id="needle" d="M196 200 L198.6 78 L201.4 78 L204 200 Z"/>
+      </svg>
+      <div id="read"><b id="live">0</b><span id="liveUnit">Mb/s</span></div>
+    </div>
+  </div>
+  <button id="stop" type="button" hidden>Arrêter</button>
+  <p id="msg" role="status"></p>
+
+  <section id="address" aria-label="Adresse"></section>
+
+  <details id="history" hidden>
+    <summary>Derniers tests</summary>
+    <table>
+      <thead><tr><th>Date</th><th>Connexion</th><th>Ping</th><th>Descendant</th><th>Montant</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button id="clear" type="button">Effacer les résultats</button>
+  </details>
+</main>
+</body>
+</html>
