@@ -1,0 +1,36 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: shellcheck -S warning install.sh
+      - run: go vet ./... && go test -v ./...
+      - name: Compiler
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=$(cat VERSION)" -o dist/speedtest6-linux-$arch .
+          done
+          cd dist && sha256sum speedtest6-* > SHA256SUMS
+      # Une nouvelle version est publiée dès que le fichier VERSION change.
+      - name: Publier
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat VERSION)"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "$tag" --generate-notes
